@@ -1,0 +1,702 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// Address Models
+// ==========================================
+// 1. จังหวัด (Province) - รหัส 2 หลัก เช่น 47
+model Province {
+  id         Int         @id @default(autoincrement())
+  code       String      @unique // เปลี่ยนเป็น String
+  name       String
+  amphoes    Amphoe[]
+  facilities Facility[]
+  members    Member[]
+  households Household[]
+
+  @@map("provinces")
+}
+
+// 2. อำเภอ (Amphoe) - รหัส 4 หลัก เช่น 4701
+model Amphoe {
+  id   Int    @id @default(autoincrement())
+  code String @unique // เปลี่ยนเป็น String
+  name String
+
+  provinceId Int      @map("province_id")
+  province   Province @relation(fields: [provinceId], references: [id])
+
+  tambons    Tambon[]
+  facilities Facility[]
+  members    Member[]
+  households Household[]
+
+  @@map("amphoes")
+}
+
+// 3. ตำบล (Tambon) - รหัส 6 หลัก เช่น 470101
+model Tambon {
+  id   Int    @id @default(autoincrement())
+  code String @unique // เปลี่ยนเป็น String
+  name String
+
+  amphoeId Int    @map("amphoe_id")
+  amphoe   Amphoe @relation(fields: [amphoeId], references: [id])
+
+  villages     Village[]
+  facilities   Facility[]
+  serviceAreas ServiceArea[]
+  members      Member[]
+  households   Household[]
+
+  @@map("tambons")
+}
+
+// 4. หมู่บ้าน (Village) - รหัส 10 หลัก เช่น 4701020101
+model Village {
+  id   Int    @id @default(autoincrement())
+  code String @unique
+  name String
+  moo  Int // หมู่
+
+  tambonId Int?    @map("tambon_id")
+  tambon   Tambon? @relation(fields: [tambonId], references: [id])
+
+  serviceAreas ServiceArea[]
+  members      Member[]
+  households   Household[]
+
+  @@map("villages")
+}
+
+// ==========================================
+// RBAC Models (User M:M Role, Role M:M Permission)
+// ==========================================
+model Permission {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@index([name])
+  @@map("permissions")
+}
+
+model Role {
+  id   Int    @id @default(autoincrement())
+  name String @unique // e.g., "CENTRAL_ADMIN", "FACILITY_ADMIN", "FACILITY_STAFF"
+
+  userRole        UserRole[]
+  rolePermissions RolePermission[]
+
+  @@index([name])
+  @@map("roles")
+}
+
+model UserRole {
+  userId Int @map("user_id")
+  roleId Int @map("role_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id       Int     @id @default(autoincrement())
+  username String  @unique
+  password String
+  fname    String
+  lname    String
+  phone    String?
+  email    String?
+  isActive Boolean @default(true) @map("is_active")
+
+  prefixId Int?    @map("prefix_id")
+  prefix   Prefix? @relation(fields: [prefixId], references: [id])
+
+  positionId Int?      @map("position_id")
+  position   Position? @relation(fields: [positionId], references: [id])
+
+  facilityId Int?      @map("facility_id")
+  facility   Facility? @relation(fields: [facilityId], references: [id])
+
+  // RBAC relationships
+  userRole UserRole[]
+
+  assistanceRequests AssistanceRequest[]
+
+  @@index([username])
+  @@index([positionId])
+  @@index([facilityId])
+  @@map("users")
+}
+
+model Position {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  users User[]
+
+  @@map("positions")
+}
+
+model Facility {
+  id   Int     @id @default(autoincrement())
+  name String
+  code String? @unique
+
+  // Address hierarchy (required)
+  provinceId Int      @map("province_id")
+  province   Province @relation(fields: [provinceId], references: [id])
+
+  amphoeId Int    @map("amphoe_id")
+  amphoe   Amphoe @relation(fields: [amphoeId], references: [id])
+
+  tambonId Int?    @map("tambon_id")
+  tambon   Tambon? @relation(fields: [tambonId], references: [id])
+
+  latitude  Float?
+  longitude Float?
+
+  users                            User[]
+  equipment                        Equipment[]
+  serviceAreas                     ServiceArea[]
+  materialInventories              MaterialInventory[]
+  assistanceRequests               AssistanceRequest[]
+  purchaseOrderEquipmentCategories PurchaseOrderEquipmentCategory[]
+  purchaseOrderMaterials           PurchaseOrderMaterial[]
+
+  @@index([provinceId])
+  @@index([amphoeId])
+  @@index([tambonId])
+  @@map("facilities")
+}
+
+// ==========================================
+// Service Area - พื้นที่รับผิดชอบของ รพ.สต.
+// ==========================================
+model ServiceArea {
+  id Int @id @default(autoincrement())
+
+  facilityId Int      @map("facility_id")
+  facility   Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+
+  tambonId Int?    @map("tambon_id")
+  tambon   Tambon? @relation(fields: [tambonId], references: [id], onDelete: Cascade)
+
+  villageId Int?     @map("village_id")
+  village   Village? @relation(fields: [villageId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([facilityId, tambonId, villageId])
+  @@index([facilityId])
+  @@index([tambonId])
+  @@index([villageId])
+  @@map("service_areas")
+}
+
+// ==========================================
+// Equipment Status
+// ==========================================
+model EquipmentStatus {
+  id    Int    @id @default(autoincrement())
+  name  String @unique // "AVAILABLE", "BORROWED", etc.
+  label String // "พร้อมให้ยืม", "ถูกยืม", etc.
+
+  equipments Equipment[]
+
+  @@map("equipment_statuses")
+}
+
+// ==========================================
+// Equipment System
+// ==========================================
+model EquipmentType {
+  id         Int                 @id @default(autoincrement())
+  name       String              @unique // "ครุภัณฑ์วิทยาศาสตร์และการแพทย์"
+  categories EquipmentCategory[]
+  equipments Equipment[] // Direct relation to Equipment
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("equipment_types")
+}
+
+model EquipmentCategory {
+  id   Int     @id @default(autoincrement())
+  code String? // เปลี่ยนเป็น String
+  name String // "Wheel chair พับได้ปรับได้", "รถสามล้อโยก", etc.
+  unit String // "คัน", "เครื่อง", "เตียง"
+
+  typeId Int           @map("type_id")
+  type   EquipmentType @relation(fields: [typeId], references: [id])
+
+  equipments Equipment[]
+
+  createdAt                              DateTime                                @default(now()) @map("created_at")
+  updatedAt                              DateTime                                @updatedAt @map("updated_at")
+  fiscalYearEquipmentCategoryAssignments FiscalYearEquipmentCategoryAssignment[]
+  assistanceRequestEquipmentCategories   AssistanceRequestEquipmentCategory[]
+  purchaseOrderEquipmentCategories       PurchaseOrderEquipmentCategory[]
+
+  @@index([typeId])
+  @@map("equipment_categories")
+}
+
+model Equipment {
+  id   Int    @id @default(autoincrement())
+  code String @unique
+
+  //ลำดับ
+  order String
+
+  // ปีงบประมาณ
+  fiscalYear String @map("fiscal_year")
+
+  // Reference to equipment type (direct relation)
+  equipmentTypeId Int           @map("equipment_type_id")
+  equipmentType   EquipmentType @relation(fields: [equipmentTypeId], references: [id])
+
+  // Reference to equipment category (required)
+  categoryId Int               @map("category_id")
+  category   EquipmentCategory @relation(fields: [categoryId], references: [id])
+
+  statusId Int             @map("status_id")
+  status   EquipmentStatus @relation(fields: [statusId], references: [id])
+
+  facilityId Int?      @map("facility_id")
+  facility   Facility? @relation(fields: [facilityId], references: [id])
+
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  equipmentImages EquipmentImage[]
+
+  @@index([facilityId])
+  @@index([equipmentTypeId])
+  @@index([categoryId])
+  @@index([statusId])
+  @@index([code])
+  @@map("equipments")
+}
+
+model EquipmentImage {
+  id        Int      @id @default(autoincrement())
+  url       String // เก็บ path เช่น /uploads/equipment/xxx/1.jpg
+  order     Int      @default(0) // ลำดับรูปภาพ
+  createdAt DateTime @default(now()) @map("created_at")
+
+  equipmentId Int       @map("equipment_id")
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@map("equipment_images")
+}
+
+// ==========================================
+// Material System
+// ==========================================
+model Material {
+  id   Int    @id @default(autoincrement())
+  name String // "กล่องทุเรีย", "น้ำยาฆ่าเชื้อ", etc.
+  unit String // "กล่อง", "ขวด", "หลอด"
+
+  createdAt                     DateTime                       @default(now()) @map("created_at")
+  updatedAt                     DateTime                       @updatedAt @map("updated_at")
+  materialInventories           MaterialInventory[]
+  fiscalYearMaterialAssignments FiscalYearMaterialAssignment[]
+  assistanceRequestMaterials    AssistanceRequestMaterial[]
+  purchaseOrderMaterials        PurchaseOrderMaterial[]
+
+  @@map("materials")
+}
+
+model MaterialInventory {
+  id         Int      @id @default(autoincrement())
+  materialId Int      @map("material_id")
+  material   Material @relation(fields: [materialId], references: [id])
+
+  facilityId Int      @map("facility_id")
+  facility   Facility @relation(fields: [facilityId], references: [id])
+
+  quantity  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([materialId, facilityId])
+  @@index([materialId])
+  @@index([facilityId])
+  @@map("material_inventories")
+}
+
+//Fiscal year
+model FiscalYear {
+  id   Int    @id @default(autoincrement())
+  year String @unique // ปีงบประมาณ เช่น 2569
+
+  createdAt                              DateTime                                @default(now()) @map("created_at")
+  updatedAt                              DateTime                                @updatedAt @map("updated_at")
+  fiscalYearMaterialAssignments          FiscalYearMaterialAssignment[]
+  fiscalYearEquipmentCategoryAssignments FiscalYearEquipmentCategoryAssignment[]
+  assistanceRequests                     AssistanceRequest[]
+
+  @@map("fiscal_years")
+}
+
+//fiscal_year_material_assignments
+model FiscalYearMaterialAssignment {
+  id Int @id @default(autoincrement())
+
+  fiscalYearId Int        @map("fiscal_year_id")
+  fiscalYear   FiscalYear @relation(fields: [fiscalYearId], references: [id])
+
+  materialId Int      @map("material_id")
+  material   Material @relation(fields: [materialId], references: [id])
+
+  price Float @default(0.0)
+
+  assignedQuantity Int @default(0) @map("assigned_quantity")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([fiscalYearId, materialId])
+  @@index([fiscalYearId])
+  @@index([materialId])
+  @@map("fiscal_year_material_assignments")
+}
+
+model FiscalYearEquipmentCategoryAssignment {
+  id Int @id @default(autoincrement())
+
+  fiscalYearId Int        @map("fiscal_year_id")
+  fiscalYear   FiscalYear @relation(fields: [fiscalYearId], references: [id])
+
+  equipmentCategoryId Int               @map("equipment_category_id")
+  equipmentCategory   EquipmentCategory @relation(fields: [equipmentCategoryId], references: [id])
+
+  price Float @default(0.0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([fiscalYearId, equipmentCategoryId])
+  @@index([fiscalYearId])
+  @@index([equipmentCategoryId])
+  @@map("fiscal_year_equipment_category_assignments")
+}
+
+//assistance request
+model AssistanceRequest {
+  id Int @id @default(autoincrement())
+
+  code          String @unique //รหัส รพสต + เลขลำดับจาก3ตำแหน่ง(เริ่มจาก001) + ปีงบประมาณ(2หลักสุดท้าย) เช่น 0546300168
+  runningNumber String @default("000") @map("running_number") //ลำดับที่ เช่น 001, 002, 003
+
+  requestDate DateTime @default(now()) @map("request_date")
+
+  fiscalYearSnapshot String @map("fiscal_year_snapshot")
+
+  facilityId Int      @map("facility_id")
+  facility   Facility @relation(fields: [facilityId], references: [id])
+
+  fiscalYearId Int        @map("fiscal_year_id")
+  fiscalYear   FiscalYear @relation(fields: [fiscalYearId], references: [id])
+
+  patientId Int    @map("patient_id")
+  patient   Member @relation(fields: [patientId], references: [id])
+
+  facilityStaffId Int  @map("facility_staff_id")
+  facilityStaff   User @relation(fields: [facilityStaffId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  assistanceRequestEquipmentCategories AssistanceRequestEquipmentCategory[]
+  assistanceRequestMaterials           AssistanceRequestMaterial[]
+
+  @@index([code])
+  @@index([facilityId])
+  @@index([fiscalYearId])
+  @@index([patientId])
+  @@index([facilityStaffId])
+  @@index([requestDate])
+  @@index([createdAt])
+  @@map("assistance_requests")
+}
+
+//junction M:M , AssistanceRequest and EquipmentCategory
+model AssistanceRequestEquipmentCategory {
+  id       Int @id @default(autoincrement())
+  quantity Int
+
+  assistanceRequestId Int               @map("assistance_request_id")
+  assistanceRequest   AssistanceRequest @relation(fields: [assistanceRequestId], references: [id])
+
+  equipmentCategoryId Int               @map("equipment_category_id")
+  equipmentCategory   EquipmentCategory @relation(fields: [equipmentCategoryId], references: [id])
+
+  price Float @default(0.0) //hard copy price from FiscalYearEquipmentCategoryAssignment
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([assistanceRequestId, equipmentCategoryId])
+  @@index([assistanceRequestId])
+  @@index([equipmentCategoryId])
+  @@map("assistance_request_equipment_categories")
+}
+
+//junction M:M , AssistanceRequest and Material
+model AssistanceRequestMaterial {
+  id       Int @id @default(autoincrement())
+  quantity Int
+
+  assistanceRequestId Int               @map("assistance_request_id")
+  assistanceRequest   AssistanceRequest @relation(fields: [assistanceRequestId], references: [id])
+
+  materialId Int      @map("material_id")
+  material   Material @relation(fields: [materialId], references: [id])
+
+  price Float @default(0.0) //hard copy price from FiscalYearMaterialAssignment 
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([assistanceRequestId, materialId])
+  @@index([assistanceRequestId])
+  @@index([materialId])
+  @@map("assistance_request_materials")
+}
+
+//purchase_orders
+model PurchaseOrder {
+  id Int @id @default(autoincrement())
+
+  // รหัสใบจัดซื้อ
+  orderNumber        String @unique @map("order_number") // ปี2ตัวท้าย + 001 เช้่น 68001
+  fiscalYearSnapshot String @map("fiscal_year_snapshot")
+
+  createdAt                        DateTime                         @default(now()) @map("created_at")
+  updatedAt                        DateTime                         @updatedAt @map("updated_at")
+  purchaseOrderEquipmentCategories PurchaseOrderEquipmentCategory[]
+  purchaseOrderMaterials           PurchaseOrderMaterial[]
+
+  @@index([orderNumber])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderEquipmentCategory {
+  id       Int @id @default(autoincrement())
+  quantity Int
+
+  purchaseOrderId Int           @map("purchase_order_id")
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  equipmentCategoryId Int               @map("equipment_category_id")
+  equipmentCategory   EquipmentCategory @relation(fields: [equipmentCategoryId], references: [id])
+
+  facilityId Int      @map("facility_id")
+  facility   Facility @relation(fields: [facilityId], references: [id])
+
+  price Float @default(0.0) //hard copy price from FiscalYearEquipmentCategoryAssignment
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([purchaseOrderId, equipmentCategoryId])
+  @@map("purchase_order_equipment_categories")
+}
+
+model PurchaseOrderMaterial {
+  id       Int @id @default(autoincrement())
+  quantity Int
+
+  purchaseOrderId Int           @map("purchase_order_id")
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  materialId Int      @map("material_id")
+  material   Material @relation(fields: [materialId], references: [id])
+
+  facilityId Int      @map("facility_id")
+  facility   Facility @relation(fields: [facilityId], references: [id])
+
+  price Float @default(0.0) //hard copy price from FiscalYearMaterialAssignment
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([purchaseOrderId, materialId])
+  @@map("purchase_order_materials")
+}
+
+// ==========================================
+// another project models can go here
+// ==========================================
+
+model Prefix {
+  id   Int    @id @default(autoincrement())
+  name String @unique // นาย, นาง, นางสาว, เด็กชาย, เด็กหญิง
+
+  members Member[]
+  users   User[]
+
+  @@map("prefixes")
+}
+
+model Sex {
+  id      Int      @id @default(autoincrement())
+  name    String   @unique
+  members Member[]
+
+  @@map("sexes")
+}
+
+model PatientType {
+  id      Int      @id @default(autoincrement())
+  name    String   @unique
+  surveys Survey[]
+
+  @@map("patient_types")
+}
+
+model DisabilityType {
+  id      Int      @id @default(autoincrement())
+  name    String   @unique
+  surveys Survey[]
+
+  @@map("disability_types")
+}
+
+model Member {
+  id Int @id @default(autoincrement())
+
+  prefixId Int?    @map("prefix_id")
+  prefix   Prefix? @relation(fields: [prefixId], references: [id], onDelete: Restrict)
+
+  firstName String?   @map("first_name")
+  lastName  String?   @map("last_name")
+  citizenId String?   @unique @map("citizen_id") @db.VarChar(13)
+  phone     String?
+  birthDate DateTime? @map("birth_date") // วันเกิด
+
+  moo   String?
+  alley String?
+  road  String?
+
+  sexId Int? @map("sex_id")
+  sex   Sex? @relation(fields: [sexId], references: [id])
+
+  provinceId Int?      @map("province_id")
+  province   Province? @relation(fields: [provinceId], references: [id], onDelete: Restrict)
+
+  amphoeId Int?    @map("amphoe_id")
+  amphoe   Amphoe? @relation(fields: [amphoeId], references: [id], onDelete: Restrict)
+
+  tambonId Int?    @map("tambon_id")
+  tambon   Tambon? @relation(fields: [tambonId], references: [id], onDelete: Restrict)
+
+  villageId Int?     @map("village_id")
+  village   Village? @relation(fields: [villageId], references: [id], onDelete: Restrict)
+
+  dataSource String? @map("data_source")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  surveys            Survey[]
+  assistanceRequests AssistanceRequest[]
+
+  //ไม่จำเป็นในระบบนี้
+  householdId Int?   @map("household_id")
+  household   Household? @relation(fields: [householdId], references: [id])
+
+  @@index([provinceId])
+  @@index([amphoeId])
+  @@index([tambonId])
+  @@map("members")
+}
+
+//ไม่จำเป็นในระบบนี้
+model Household {
+  id            Int     @id @default(autoincrement())
+  householdCode String  @unique @map("household_code")
+  houseNo       String? @map("house_no")
+  moo           String?
+  photoUrl      String? @map("photo_url")
+  alley         String?
+  road          String?
+
+  lat Float?
+  lng Float?
+
+  provinceId Int?      @map("province_id")
+  province   Province? @relation(fields: [provinceId], references: [id])
+
+  amphoeId Int?    @map("amphoe_id")
+  amphoe   Amphoe? @relation(fields: [amphoeId], references: [id])
+
+  tambonId Int?    @map("tambon_id")
+  tambon   Tambon? @relation(fields: [tambonId], references: [id])
+
+  villageId Int?     @map("village_id")
+  village   Village? @relation(fields: [villageId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  members Member[]
+
+  @@map("households")
+}
+
+model Survey {
+  id Int @id @default(autoincrement())
+
+  // Survey Event Metadata
+  surveyYear  String    @map("survey_year") //เช่น 2568
+  surveyRound Int       @map("survey_round") //เช่น 1, 2, 3
+  surveyDate  DateTime? @map("survey_date")
+
+  // Member Relation
+  memberId Int    @map("member_id")
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  patientTypeId Int?         @map("patient_type_id")
+  patientType   PatientType? @relation(fields: [patientTypeId], references: [id], onDelete: Restrict)
+
+  disabilityTypeId Int?            @map("disability_type_id")
+  disabilityType   DisabilityType? @relation(fields: [disabilityTypeId], references: [id], onDelete: Restrict)
+
+  congenitalDisease String? @map("congenital_disease") // โรคประจำตัว/อาการป่วย
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([surveyYear, surveyRound])
+  @@index([memberId])
+  @@map("surveys")
+}
